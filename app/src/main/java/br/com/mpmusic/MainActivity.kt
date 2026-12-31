@@ -559,6 +559,7 @@ private fun LibraryScreen(
 
 @Composable
 private fun YouTubePlayerDialog(video: VideoResult, onDismiss: () -> Unit) {
+    val context = LocalContext.current
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier.fillMaxWidth().background(Ink, RoundedCornerShape(18.dp)).padding(14.dp),
@@ -567,30 +568,54 @@ private fun YouTubePlayerDialog(video: VideoResult, onDismiss: () -> Unit) {
             Text(video.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2)
             AndroidView(
                 modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-                factory = { context ->
-                    WebView(context).apply {
+                factory = { viewContext ->
+                    WebView(viewContext).apply {
+                        setBackgroundColor(android.graphics.Color.BLACK)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        settings.loadsImagesAutomatically = true
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
                         webChromeClient = WebChromeClient()
                         webViewClient = WebViewClient()
                         val html = """
-                            <!DOCTYPE html><html><head>
+                            <!DOCTYPE html>
+                            <html><head>
                             <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                            <style>html,body{margin:0;background:#000;width:100%;height:100%;}</style>
+                            <style>
+                              html,body,#player{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
+                              iframe{width:100%;height:100%;border:0}
+                            </style>
                             </head><body>
-                            <iframe width="100%" height="100%"
-                            src="https://www.youtube.com/embed/${video.videoId}?autoplay=1&playsinline=1&rel=0"
-                            title="YouTube video player" frameborder="0"
-                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                            allowfullscreen></iframe>
+                            <div id="player">
+                              <iframe
+                                src="https://www.youtube.com/embed/${video.videoId}?playsinline=1&rel=0"
+                                title="YouTube video player"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                referrerpolicy="strict-origin-when-cross-origin"
+                                allowfullscreen>
+                              </iframe>
+                            </div>
                             </body></html>
                         """.trimIndent()
-                        loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "UTF-8", null)
+                        loadDataWithBaseURL("https://mp-music.onrender.com/", html, "text/html", "UTF-8", null)
                     }
                 },
                 update = {}
             )
-            Text("Reprodução pelo player oficial do YouTube.", color = Muted, fontSize = 11.sp)
+            Text("Se o vídeo permitir reprodução incorporada, toque no botão de reprodução do próprio player.", color = Muted, fontSize = 11.sp)
+            OutlinedButton(
+                onClick = {
+                    val intent = android.content.Intent(
+                        android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://www.youtube.com/watch?v=" + video.videoId)
+                    )
+                    context.startActivity(intent)
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Abrir no YouTube") }
             Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Fechar") }
         }
     }
