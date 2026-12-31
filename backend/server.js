@@ -40,7 +40,7 @@ app.get("/api/search", async (req, res) => {
       part: "snippet",
       q: query,
       type: "video",
-      maxResults: "10",
+      maxResults: "25",
       regionCode: "BR",
       relevanceLanguage: "pt",
       safeSearch: "strict"
