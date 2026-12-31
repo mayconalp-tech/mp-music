@@ -41,6 +41,7 @@ app.get("/api/search", async (req, res) => {
       q: query,
       type: "video",
       maxResults: "25",
+      order: "date",
       regionCode: "BR",
       relevanceLanguage: "pt",
       safeSearch: "strict"
