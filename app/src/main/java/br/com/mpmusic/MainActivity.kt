@@ -300,7 +300,7 @@ private fun fetchVideos(term: String): List<VideoResult> {
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
         val body = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         if (code !in 200..299) throw IllegalStateException("HTTP $code")
-        val array = JSONObject(body).optJSONArray("results") ?: return emptyList()
+        val array = JSONObject(body).optJSONArray("items") ?: return emptyList()
         return (0 until array.length()).mapNotNull { index ->
             val item = array.optJSONObject(index) ?: return@mapNotNull null
             val id = item.optString("videoId")
