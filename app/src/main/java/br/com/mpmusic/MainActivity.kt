@@ -1,5 +1,7 @@
 package br.com.mpmusic
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -7,14 +9,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,12 +25,30 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 
 private val Ink = Color(0xFF100D18)
 private val Panel = Color(0xFF1D1728)
 private val Purple = Color(0xFF9B5CFF)
 private val Lavender = Color(0xFFD8BFFF)
 private val Muted = Color(0xFFAAA1B8)
+private const val API_BASE = "https://mp-music-api.onrender.com"
+
+private data class VideoResult(
+    val videoId: String,
+    val title: String,
+    val description: String,
+    val channelTitle: String,
+    val thumbnail: String
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,7 +61,6 @@ class MainActivity : ComponentActivity() {
 private fun MpMusicApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
-    var playing by remember { mutableStateOf(false) }
 
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -112,9 +130,6 @@ private fun MpMusicApp() {
                     1 -> SearchScreen(query = query, onQueryChange = { query = it })
                     else -> LibraryScreen()
                 }
-
-                Spacer(Modifier.weight(1f))
-                MiniPlayer(playing = playing, onToggle = { playing = !playing })
             }
         }
     }
@@ -156,16 +171,12 @@ private fun HomeScreen(onSearch: () -> Unit) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Sua biblioteca", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "As músicas e playlists que você salvar aparecerão aqui.",
-                    color = Muted,
-                    fontSize = 14.sp
-                )
+                Text("As músicas e playlists que você salvar aparecerão aqui.", color = Muted, fontSize = 14.sp)
             }
         }
         item {
             Text(
-                "A pesquisa e a reprodução do YouTube serão conectadas usando os recursos oficiais da plataforma.",
+                "Encontre vídeos no YouTube e abra-os no aplicativo ou site oficial.",
                 color = Muted,
                 fontSize = 11.sp
             )
@@ -193,7 +204,36 @@ private fun ExploreCard(title: String, subtitle: String, modifier: Modifier = Mo
 
 @Composable
 private fun SearchScreen(query: String, onQueryChange: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var results by remember { mutableStateOf<List<VideoResult>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var searched by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun searchYouTube() {
+        val term = query.trim()
+        if (term.isEmpty() || loading) return
+        scope.launch {
+            loading = true
+            searched = true
+            error = null
+            results = emptyList()
+            try {
+                results = withContext(Dispatchers.IO) { fetchVideos(term) }
+                if (results.isEmpty()) error = "Nenhum resultado encontrado. Tente outro nome."
+            } catch (e: Exception) {
+                error = "Não foi possível pesquisar agora. Verifique sua internet e tente novamente."
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         Text("Buscar", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
         OutlinedTextField(
             value = query,
@@ -211,17 +251,94 @@ private fun SearchScreen(query: String, onQueryChange: (String) -> Unit) {
                 cursorColor = Lavender
             )
         )
-        Text(
-            if (query.isBlank()) "Digite para procurar músicas e artistas no YouTube."
-            else "Pesquisa pronta para conectar ao YouTube: “$query”",
-            color = Muted,
-            fontSize = 13.sp
+        Button(
+            onClick = { searchYouTube() },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = query.isNotBlank() && !loading,
+            colors = ButtonDefaults.buttonColors(containerColor = Purple),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(if (loading) "Pesquisando..." else "Pesquisar no YouTube")
+        }
+        if (!searched) {
+            Text("Digite o nome de uma música ou artista para começar.", color = Muted, fontSize = 13.sp)
+        }
+        error?.let { Text(it, color = Lavender, fontSize = 13.sp) }
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(bottom = 12.dp)
+        ) {
+            items(results, key = { it.videoId }) { video ->
+                VideoResultCard(video = video, onClick = {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=${video.videoId}"))
+                    context.startActivity(intent)
+                })
+            }
+        }
+    }
+}
+
+private fun fetchVideos(term: String): List<VideoResult> {
+    val encoded = URLEncoder.encode(term, "UTF-8")
+    val connection = (URL("$API_BASE/api/search?q=$encoded").openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 15000
+        readTimeout = 20000
+        setRequestProperty("Accept", "application/json")
+    }
+    try {
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val body = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        if (code !in 200..299) throw IllegalStateException("HTTP $code")
+        val array = JSONObject(body).optJSONArray("results") ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optString("videoId")
+            if (id.isBlank() || id == "null") return@mapNotNull null
+            VideoResult(
+                videoId = id,
+                title = item.optString("title", "Vídeo sem título"),
+                description = item.optString("description", ""),
+                channelTitle = item.optString("channelTitle", ""),
+                thumbnail = item.optString("thumbnail", "")
+            )
+        }
+    } finally {
+        connection.disconnect()
+    }
+}
+
+@Composable
+private fun VideoResultCard(video: VideoResult, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Panel, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AsyncImage(
+            model = video.thumbnail,
+            contentDescription = "Miniatura de ${video.title}",
+            modifier = Modifier.size(width = 112.dp, height = 72.dp)
         )
-        Text(
-            "A reprodução será feita pelo player permitido pelo YouTube. O app não extrairá áudio protegido.",
-            color = Muted,
-            fontSize = 11.sp
-        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(video.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2)
+            Text(video.channelTitle, color = Lavender, fontSize = 11.sp, maxLines = 1)
+            Text("Abrir no YouTube  ›", color = Muted, fontSize = 10.sp)
+        }
     }
 }
 
@@ -243,39 +360,6 @@ private fun LibraryScreen() {
                 Spacer(Modifier.height(5.dp))
                 Text("Salve músicas e crie suas playlists.", color = Muted, fontSize = 12.sp)
             }
-        }
-    }
-}
-
-@Composable
-private fun MiniPlayer(playing: Boolean, onToggle: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 10.dp)
-            .background(Color(0xFF2A2038), RoundedCornerShape(16.dp))
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .background(Purple.copy(alpha = 0.25f), RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Default.MusicNote, contentDescription = null, tint = Lavender)
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text("MP Music", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Text("Escolha uma música para começar", color = Muted, fontSize = 10.sp)
-        }
-        IconButton(onClick = onToggle) {
-            Icon(
-                Icons.Default.PlayArrow,
-                contentDescription = if (playing) "Pausar" else "Reproduzir",
-                tint = Color.White
-            )
         }
     }
 }
