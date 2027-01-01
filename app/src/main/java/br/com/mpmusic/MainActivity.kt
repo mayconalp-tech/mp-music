@@ -600,7 +600,7 @@ private fun YouTubePlayerDialog(video: VideoResult, onDismiss: () -> Unit) {
                             </div>
                             </body></html>
                         """.trimIndent()
-                        loadDataWithBaseURL("https://mp-music.onrender.com/", html, "text/html", "UTF-8", null)
+                        loadDataWithBaseURL("https://www.youtube.com/", html, "text/html", "UTF-8", null)
                     }
                 },
                 update = {}
